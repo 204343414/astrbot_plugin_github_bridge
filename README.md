@@ -9,3 +9,7 @@
 - `GITHUB_BRIDGE_READ_TOKEN`：官方 GitHub MCP 只读授权；仅使用公开仓库只读权限。
 
 不要提交令牌、密钥、口令、运行数据或日志。请在可信管理页面和加密连接中操作。
+
+## 维护端发布
+
+在可信维护机的独立源码仓库中使用已授权的 OpenSSH 客户端。运行 `python3 publish.py` 预览目标和提交，审核 `git diff origin/main HEAD`，再运行 `python3 publish.py --confirm 完整提交SHA`。仅向 204343414/astrbot_plugin_github_bridge 新建 bridge- 前缀分支，推送后核对 SHA，不更新 main。不会自动解锁插件加密密钥。
