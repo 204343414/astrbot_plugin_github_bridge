@@ -1,0 +1,9 @@
+data/
+plugin_data/
+__pycache__/
+*.pyc
+.env*
+*.log
+*.pem
+*.key
+bridge-ed25519.json
