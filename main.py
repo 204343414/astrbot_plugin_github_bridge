@@ -30,7 +30,7 @@ def lookup(repo, view="summary"):
     return json.dumps({k:data.get(k) for k in ('full_name','default_branch','pushed_at','archived','html_url')}, ensure_ascii=False)
 
 
-@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.7.3')
+@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.7.4')
 class GitHubBridge(Star):
     def __init__(self, context: Context):
         super().__init__(context)
@@ -78,15 +78,22 @@ class GitHubBridge(Star):
         root = _dep_root()
         if self._ops_busy() or self._bridge_reload_lock.locked() or (self._dep_job and not self._dep_job.done()):
             return json_response({'error':'已有任务在运行'})
-        if isinstance(body,dict) and body.get('action')=='add-key':
+        if isinstance(body,dict) and body.get('action') in ('add-key','rotate-key'):
             pw=body.get('password')
-            if set(body)!={'action','password','saved'} or body['saved'] is not True or not _valid_new_password(pw):
+            rotate=body['action']=='rotate-key'
+            fields={'action','password','saved'} | ({'previous','confirmed'} if rotate else set())
+            if set(body)!=fields or body['saved'] is not True or not _valid_new_password(pw):
                 return json_response({'error':'请保存新的独立口令，不能使用公钥或指纹'})
             async with self._bridge_reload_lock:
                 try:
-                    result=await asyncio.to_thread(_key_store,root,pw,True)
+                    if rotate:
+                        if body['confirmed'] is not True:
+                            return json_response({'error':'请确认归档旧密钥'})
+                        result=await asyncio.to_thread(_rotate_secondary,root,pw,body['previous'])
+                    else:
+                        result=await asyncio.to_thread(_key_store,root,pw,True)
                 except FileExistsError:
-                    return json_response({'error':'已有新密钥，未覆盖。刷新后可选择它。'})
+                    return json_response({'error':'密钥状态已变化，未覆盖，请刷新核对。'})
                 except Exception:
                     return json_response({'error':'新密钥未确认保存，请刷新核对。原密钥未改动。'})
             return json_response(result,headers={'Cache-Control':'no-store'})
@@ -330,7 +337,7 @@ class GitHubBridge(Star):
 
 
 def fetch(repo):
-    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.7.3'})
+    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.7.4'})
     with urllib.request.urlopen(req, timeout=7) as response:
         raw = response.read(2097153)
         if len(raw)>2097152:
@@ -409,6 +416,27 @@ def _public_text(value):
 
 def _valid_new_password(value):
     return isinstance(value,str) and 14<=len(value.strip()) and len(value)<=200 and not _public_text(value)
+
+
+def _rotate_secondary(root,pw,previous):
+    import fcntl,os,tempfile,uuid
+    if not _valid_new_password(pw) or not previous:
+        raise ValueError('Invalid rotation request')
+    path=root/'bridge-secondary.json'
+    with (root/'.rotation.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if _key_store(root,None,True).get('fingerprint')!=previous:
+            raise FileExistsError('Stale fingerprint')
+        archive=root/'key-archive'
+        archive.mkdir(mode=0o700,exist_ok=True)
+        if archive.is_symlink() or archive.stat().st_mode & 0o077:
+            raise ValueError('Unsafe archive')
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            staged=Path(tmp)
+            result=_key_store(staged,pw)
+            os.link(path,archive/('secondary-'+uuid.uuid4().hex+'.json'))
+            os.replace(staged/'bridge-ed25519.json',path)
+            return result
 
 
 def _key_store(root,pw=None,secondary=False):

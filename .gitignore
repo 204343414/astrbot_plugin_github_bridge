@@ -8,3 +8,5 @@ __pycache__/
 *.key
 bridge-ed25519.json
 bridge-secondary.json
+key-archive/
+.rotation.lock

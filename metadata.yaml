@@ -2,5 +2,5 @@ name: astrbot_plugin_github_bridge
 display_name: GitHub Bridge
 author: Local
 desc: 公开仓库查询、主分支快进发布与服务器状态检查
-version: 0.7.3
+version: 0.7.4
 repo: https://github.com/204343414/astrbot_plugin_github_bridge

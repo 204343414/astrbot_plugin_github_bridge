@@ -20,22 +20,36 @@ function chooseKey(){
  refreshRelease();
  el('fp').textContent=label;el('keyHint').textContent=label;
  el('keySteps').hidden=!second;el('secondOption').disabled=!keyData.secondary;
- el('forgot').disabled=!keyData.public||!!keyData.secondary;
- el('forgot').hidden=!!keyData.secondary;
+ el('forgot').disabled=!keyData.public;
+ el('forgot').hidden=false;el('keySlot').disabled=false;
+ el('cancelKey').hidden=el('archiveRow').hidden=el('addInfo').hidden=true;
+ el('archiveOK').checked=false;
  note(second?'新密钥已选中，请确认已添加新公钥。':data?.public?'原密钥已选中':'首次设置');
 }
 el('keySlot').onchange=chooseKey;
 el('forgot').onclick=()=>{
+ if(adding||!keyData.public)return;
+ el('forgot').disabled=el('keySlot').disabled=true;
+ el('cancelKey').hidden=false;el('archiveRow').hidden=!keyData.secondary;
+ el('archiveOK').checked=false;pw.value='';reset();
  adding=true;refreshRelease();el('addInfo').hidden=false;el('setup').hidden=false;
  el('create').textContent='另建密钥并保留原密钥';el('show').hidden=true;
+ if(keyData.secondary){
+  el('addInfo').textContent='将归档新密钥 '+keyData.secondary.fingerprint+'，生成后需将新公钥添加到 GitHub。旧授权不会自动撤销。';
+  el('create').textContent='归档并生成新密钥';
+ }
  el('releasePW').value='';
  el('setup').scrollIntoView({block:'center'});el('pw').focus();
 };
+el('cancelKey').onclick=()=>{adding=false;pw.value='';reset();chooseKey()};
 async function run(password){
+ el('cancelKey').disabled=true;
  el('create').disabled=true;
  try{
  const b=window.AstrBotPluginPage;
- const job=async()=>{await b.ready();if(adding&&password)return b.apiPost('ui/run',{action:'add-key',password,saved:true});return password?b.apiPost('ui/create',{password}):b.apiGet('ui/key',{})};
+ const job=async()=>{await b.ready();if(adding&&password)return b.apiPost('ui/run',keyData.secondary?
+ {action:'rotate-key',password,saved:true,confirmed:el('archiveOK').checked,previous:keyData.secondary.fingerprint}:
+ {action:'add-key',password,saved:true});return password?b.apiPost('ui/create',{password}):b.apiGet('ui/key',{})};
  let d=await Promise.race([job(),new Promise((_,reject)=>setTimeout(reject,15000))]);
  for(let i=0;i<3 && d?.data;i++)d=d.data;
  if(d?.error){note(d.error);return}
@@ -44,7 +58,7 @@ async function run(password){
  else keyData=d;
  el('keySlot').value=keyData.secondary?'secondary':'original';chooseKey();
  }catch{note('请热重载插件并刷新，检查页面接口是否可用。')}
- finally{el('create').disabled=false}
+ finally{el('cancelKey').disabled=el('create').disabled=false}
 }
 const pw=el('pw'),saved=el('saved');
 function reset(){saved.checked=false;pw.type='password';el('reveal').textContent='显示口令'}
@@ -57,6 +71,7 @@ el('reveal').onclick=()=>{const show=pw.type==='password';pw.type=show?'text':'p
 el('create').onclick=()=>{
  if(!window.isSecureContext||isPublic(pw.value))return note('请在本机或 HTTPS 后台设置独立口令，不要填指纹或公钥');
  if(pw.value.trim().length<14||pw.value.length>200)return note('请生成随机口令或输入14–200字符');
+ if(adding&&keyData.secondary&&!el('archiveOK').checked)return note('请确认归档当前新密钥');
  if(!saved.checked)return note('请先保存口令并勾选确认');
  const value=pw.value;pw.value='';reset();return run(value);
 };
@@ -96,7 +111,7 @@ async function maintenance(body){
 el('cfCheck').onclick=()=>maintenance({action:'status'});
 el('releaseNow').onclick=()=>{
  const password=el('releasePW').value;
- if(isPublic(password)){el('releasePW').value='';el('opsNote').textContent='这是公钥或指纹。请填保存的口令，遗失可点「忘记口令？另建密钥」。';return}
+ if(isPublic(password)){el('releasePW').value='';el('opsNote').textContent='这是公钥或指纹。请填保存的口令，遗失可点「重新换钥」。';return}
  if(el('releaseNow').disabled || !window.isSecureContext || !currentSha || password.length<14){el('opsNote').textContent='请在本机或 HTTPS 后台填入 SSH 密钥口令';return}
  el('releasePW').value='';
  return maintenance({action:'publish',target:'main',sha:currentSha,password,key:el('keySlot').value});
