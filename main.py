@@ -30,17 +30,52 @@ def lookup(repo, view="summary"):
     return json.dumps({k:data.get(k) for k in ('full_name','default_branch','pushed_at','archived','html_url')}, ensure_ascii=False)
 
 
-@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.6.0')
+@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.6.1')
 class GitHubBridge(Star):
     def __init__(self, context: Context):
         super().__init__(context)
         context.register_web_api('/astrbot_plugin_github_bridge/ui/key', self.bridge_key, ['GET'], '查看公钥')
         context.register_web_api('/astrbot_plugin_github_bridge/ui/create', self.bridge_create, ['POST'], '生成密钥')
 
+        self._bridge_reload_lock = asyncio.Lock()
         self._dep_job = None
         self._dep_note = '未启动'
         context.register_web_api('/astrbot_plugin_github_bridge/ui/deps', self.dep_status, ['GET'], '依赖状态')
         context.register_web_api('/astrbot_plugin_github_bridge/ui/install', self.dep_install, ['POST'], '安装固定依赖')
+
+    @filter.llm_tool(name='bridge_plugin_manage')
+    async def bridge_plugin_manage(self, event: AstrMessageEvent, plugin: str, action: str) -> str:
+        """仅管理员查询或单独热重载指定插件。仅在管理员明确要求重载或更新该插件时执行 reload。禁止批量。
+
+        Args:
+            plugin(string): github_bridge 或 yt_dlp，亦可用对应完整插件名
+            action(string): status 查询运行状态，reload 单插件热重载
+        """
+        if not event.is_admin():
+            return '仅限 AstrBot 管理员'
+        if plugin in ('github_bridge', 'yt_dlp'):
+            plugin = 'astrbot_plugin_' + plugin
+        if plugin not in ('astrbot_plugin_github_bridge', 'astrbot_plugin_yt_dlp') or action not in ('status','reload'):
+            return '仅支持 github_bridge、yt_dlp 的 status 或 reload'
+        current = self.context.get_registered_star(plugin)
+        if not current or current.reserved or not current.activated:
+            return '未加载、内置或未启用，不执行重载'
+        busy = self._dep_job is not None and not self._dep_job.done()
+        if action == 'status':
+            return f'{plugin} 已启用，运行版本 {current.version}；Bridge 依赖：{self._dep_note}'
+        if busy:
+            return '依赖安装中，暂不重载'
+        if self._bridge_reload_lock.locked():
+            return '已有重载任务在执行'
+        async with self._bridge_reload_lock:
+            try:
+                ok, _ = await self.context.reload_star(plugin)
+                after = self.context.get_registered_star(plugin)
+                if ok and after and after.activated and after is not current:
+                    return f'{plugin} 已重载，运行版本 {after.version}'
+                return '未确认重载成功，请查看 AstrBot 日志'
+            except Exception as exc:
+                return '重载异常：' + type(exc).__name__
 
     async def dep_status(self):
         from astrbot.api.web import json_response
@@ -216,7 +251,7 @@ class GitHubBridge(Star):
 
 
 def fetch(repo):
-    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.6.0'})
+    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.6.1'})
     with urllib.request.urlopen(req, timeout=7) as response:
         raw = response.read(2097153)
         if len(raw)>2097152:
