@@ -2,4 +2,5 @@ name: astrbot_plugin_github_bridge
 display_name: GitHub Bridge
 author: Local
 desc: 管理员查询 GitHub 公开仓库信息（只读）
-version: 0.6.1
+version: 0.6.2
+repo: https://github.com/204343414/astrbot_plugin_github_bridge
