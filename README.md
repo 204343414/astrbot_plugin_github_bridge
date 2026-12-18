@@ -2,7 +2,7 @@
 
 [GitHub 仓库](https://github.com/204343414/astrbot_plugin_github_bridge) · [在 GitHub 查看 README](https://github.com/204343414/astrbot_plugin_github_bridge/blob/main/README.md) · [提交问题](https://github.com/204343414/astrbot_plugin_github_bridge/issues)
 
-管理员可查询公开仓库、对比同名插件的部分源码。未配置 MCP 时使用公开 GitHub REST API。插件后台支持创建加密的 Ed25519 密钥对；当前版本不支持推送、建仓或自动解锁。
+管理员可查询公开仓库、对比同名插件的部分源码。未配置 MCP 时使用公开 GitHub REST API。插件后台支持创建加密的 Ed25519 密钥对；聊天工具仅提供只读查询，发布由可信终端内的维护脚本完成。
 
 将本仓库放入 AstrBot 的 `data/plugins/astrbot_plugin_github_bridge`，在 AstrBot 4.30.4 环境中加载。使用插件页面前请确保后台仅限可信管理员访问。
 
@@ -20,5 +20,7 @@
 - SSH 密钥加密保存在插件数据目录。页面不提供自动推送。切勿将口令、令牌、私钥或数据目录提交到仓库。
 
 ## 维护端发布
+
+本实例已配置 OpenSSH 工具与 GitHub 主机公钥。维护者可以在容器内的可信交互终端、独立源码仓库中运行 `python3 -B publish.py --local-release`。检查目标、提交、文件和指纹，输入 `PUSH` 后在终端内解锁。脚本只创建新分支，成功后显示 GitHub 对比页面地址，合并到 main 后 GitHub 首页才会显示新版文档。其他部署如未准备本机工具，请使用下方常规发布方式。
 
 在可信维护机的独立源码仓库中使用已授权的 OpenSSH 客户端。运行 `python3 publish.py` 预览目标和提交，审核 `git diff origin/main HEAD`，再运行 `python3 publish.py --confirm 完整提交SHA`。仅向 204343414/astrbot_plugin_github_bridge 新建 bridge- 前缀分支，推送后核对 SHA，不更新 main。不会自动解锁插件加密密钥。
