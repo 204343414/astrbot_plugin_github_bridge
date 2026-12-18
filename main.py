@@ -30,12 +30,38 @@ def lookup(repo, view="summary"):
     return json.dumps({k:data.get(k) for k in ('full_name','default_branch','pushed_at','archived','html_url')}, ensure_ascii=False)
 
 
-@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.5.1')
+@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.6.0')
 class GitHubBridge(Star):
     def __init__(self, context: Context):
         super().__init__(context)
         context.register_web_api('/astrbot_plugin_github_bridge/ui/key', self.bridge_key, ['GET'], '查看公钥')
         context.register_web_api('/astrbot_plugin_github_bridge/ui/create', self.bridge_create, ['POST'], '生成密钥')
+
+        self._dep_job = None
+        self._dep_note = '未启动'
+        context.register_web_api('/astrbot_plugin_github_bridge/ui/deps', self.dep_status, ['GET'], '依赖状态')
+        context.register_web_api('/astrbot_plugin_github_bridge/ui/install', self.dep_install, ['POST'], '安装固定依赖')
+
+    async def dep_status(self):
+        from astrbot.api.web import json_response
+        return json_response({'status':self._dep_note,'available':_dep_status(_dep_root()),'running':bool(self._dep_job and not self._dep_job.done())},headers={'Cache-Control':'no-store'})
+
+    async def dep_install(self):
+        from astrbot.api.web import request, json_response
+        body=await request.json(default={})
+        if body != {'confirm':'bridge-deps-060'}:
+            return json_response({'error':'需要确认'},status_code=400)
+        if not self._dep_job or self._dep_job.done():
+            self._dep_note='安装中'
+            self._dep_job=asyncio.create_task(self._do_install())
+        return await self.dep_status()
+
+    async def _do_install(self):
+        try:
+            results=await asyncio.gather(*(asyncio.to_thread(fn,_dep_root()) for fn in (_python_install,_cloud_install)),return_exceptions=True)
+            self._dep_note='；'.join(name+'：'+(type(r).__name__ if isinstance(r,BaseException) else r) for name,r in zip(('Python','cloudflared'),results))
+        except Exception:
+            self._dep_note='安装中断，请检查插件目录权限'
 
     async def bridge_key(self):
         return await self._key_reply(None)
@@ -190,7 +216,7 @@ class GitHubBridge(Star):
 
 
 def fetch(repo):
-    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.5.1'})
+    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.6.0'})
     with urllib.request.urlopen(req, timeout=7) as response:
         raw = response.read(2097153)
         if len(raw)>2097152:
@@ -290,3 +316,74 @@ def _key_store(root,pw=None):
     ser.load_ssh_public_key(public.encode())
     digest=hashlib.sha256(base64.b64decode(public.split()[1])).digest()
     return {'public':public,'fingerprint':'SHA256:'+base64.b64encode(digest).decode().rstrip('=')}
+
+
+def _dep_root():
+    from astrbot.api.star import StarTools
+    return Path(StarTools.get_data_dir('astrbot_plugin_github_bridge'))
+
+
+def _dep_status(root):
+    import shutil,os,importlib.util
+    data={name:importlib.util.find_spec(name) is not None for name in ('paramiko','dulwich')}
+    for name in ('ssh','cloudflared'):
+        f=root/'bin'/name
+        data[name]=bool(shutil.which(name) or (f.is_file() and os.access(f,os.X_OK)))
+    return data
+
+
+def _python_install(root):
+    import sys,importlib,tempfile
+    status=_dep_status(root)
+    if status['paramiko'] and status['dulwich']:
+        return '已检测到，跳过'
+    req=Path(__file__).with_name('requirements.txt')
+    if req.read_text().splitlines()!=['cryptography','httpx','mcp','paramiko>=4,<5','dulwich>=0.24,<0.25']:
+        return '依赖清单不匹配，未执行'
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        import os
+        result=subprocess.run([sys.executable,'-I','-m','pip','--isolated','install','--only-binary=:all:','--no-cache-dir','--disable-pip-version-check','--timeout','10','--retries','1','-r',str(req.resolve())],env=dict(os.environ,TMPDIR=tmp),cwd=tmp,timeout=100,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    importlib.invalidate_caches()
+    return '安装完成' if not result.returncode else 'pip 安装失败，请检查网络及环境权限'
+
+
+def _save_cloud(folder,stream,digest):
+    import tempfile,hashlib,os,time
+    if not re.fullmatch('sha256:[0-9a-f]{64}',digest):
+        raise ValueError('digest')
+    dest=folder/'cloudflared'
+    with tempfile.NamedTemporaryFile(dir=folder) as f:
+        h=hashlib.sha256()
+        end=time.monotonic()+80
+        while chunk:=stream.read(262144):
+            if time.monotonic()>end or f.tell()+len(chunk)>100*1024*1024:
+                raise TimeoutError()
+            f.write(chunk)
+            h.update(chunk)
+        if 'sha256:'+h.hexdigest()!=digest or not f.tell():
+            raise ValueError('checksum')
+        f.flush()
+        os.fchmod(f.fileno(),0o700)
+        os.link(f.name,dest)
+
+
+def _cloud_install(root):
+    import platform
+    if _dep_status(root)['cloudflared']:
+        return '已检测到，跳过'
+    if platform.system()!='Linux' or platform.machine() not in ('x86_64','aarch64'):
+        return '不支持此平台'
+    name='cloudflared-linux-'+('amd64' if platform.machine()=='x86_64' else 'arm64')
+    with urllib.request.urlopen('https://api.github.com/repos/cloudflare/cloudflared/releases/latest',timeout=12) as res:
+        release=json.loads(res.read(2097152))
+    asset=next(x for x in release['assets'] if x['name']==name)
+    url=asset['browser_download_url']
+    if not re.fullmatch(r'https://github[.]com/cloudflare/cloudflared/releases/download/[0-9.]+/'+name,url) or not asset.get('digest'):
+        return '缺少可信下载地址或摘要'
+    folder=root/'bin'
+    folder.mkdir(exist_ok=True)
+    with urllib.request.urlopen(url,timeout=15) as stream:
+        if not stream.geturl().startswith('https://'):
+            raise ValueError('redirect')
+        _save_cloud(folder,stream,asset['digest'])
+    return 'SHA-256 校验通过，已安装'

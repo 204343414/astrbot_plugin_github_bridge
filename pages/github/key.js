@@ -29,3 +29,16 @@ el('create').onclick=()=>{
 };
 el('copy').onclick=async()=>{const box=el('pub');box.focus();box.select();try{await navigator.clipboard.writeText(box.value);note('公钥已复制')}catch{note('公钥已选中，请手动复制')}};
 run();
+
+async function deps(start=false){
+ const btn=el('depInstall'),out=el('depState');btn.disabled=true;
+ try{
+  const b=window.AstrBotPluginPage;await b.ready();
+  let d=await (start?b.apiPost('ui/install',{confirm:'bridge-deps-060'}):b.apiGet('ui/deps',{}));
+  for(let i=0;i<3 && d?.data;i++)d=d.data;
+  out.textContent=Object.entries(d.available).map(([k,v])=>k+': '+(v?'已检测到':'缺失')).join(' · ')+' — '+d.status;
+  if(d.running){setTimeout(()=>deps(),3000);return}
+ }catch{out.textContent='状态读取失败，请热重载并刷新页面'}
+ btn.disabled=false;
+}
+el('depInstall').onclick=()=>deps(true);deps();

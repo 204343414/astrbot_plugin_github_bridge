@@ -1,3 +1,5 @@
 cryptography
 httpx
 mcp
+paramiko>=4,<5
+dulwich>=0.24,<0.25
