@@ -1,14 +1,23 @@
 const el=id=>document.getElementById(id), note=t=>el('msg').textContent=t;
 let keyData={},adding=false;
+let currentSha='',pollId,busy=true;
+function refreshRelease(){
+ const ready=!!(currentSha && el('keyAccount').value && !adding && !busy && window.isSecureContext);
+ el('releasePW').disabled=el('releaseNow').disabled=!ready;
+}
+el('releaseForm').onsubmit=e=>e.preventDefault();
+window.addEventListener('pagehide',()=>{el('releasePW').value=''});
 const isPublic=p=>/^(?:SHA256:[A-Za-z0-9+/]{43}=?|ssh-ed25519\s+\S+(?:\s+.*)?)$/i.test(p.trim());
 function chooseKey(){
  const second=el('keySlot').value==='secondary';
  const data=second?keyData.secondary:keyData;
- el('releasePW').value='';el('releaseOK').checked=false;
+ el('releasePW').value='';
  el('setup').hidden=!!data?.public;el('show').hidden=!data?.public;
  el('pub').value=data?.public||'';
  const name=second?'新密钥':'原密钥';
  const label=data?.fingerprint?name+' · 公钥指纹 '+data.fingerprint:'';
+ el('keyAccount').value=data?.fingerprint?'GitHub Bridge SSH · '+data.fingerprint.slice(7,19):'';
+ refreshRelease();
  el('fp').textContent=label;el('keyHint').textContent=label;
  el('keySteps').hidden=!second;el('secondOption').disabled=!keyData.secondary;
  el('forgot').disabled=!keyData.public||!!keyData.secondary;
@@ -17,9 +26,9 @@ function chooseKey(){
 }
 el('keySlot').onchange=chooseKey;
 el('forgot').onclick=()=>{
- adding=true;el('addInfo').hidden=false;el('setup').hidden=false;
+ adding=true;refreshRelease();el('addInfo').hidden=false;el('setup').hidden=false;
  el('create').textContent='另建密钥并保留原密钥';el('show').hidden=true;
- el('releaseOK').checked=false;el('releasePW').value='';
+ el('releasePW').value='';
  el('setup').scrollIntoView({block:'center'});el('pw').focus();
 };
 async function run(password){
@@ -67,30 +76,29 @@ async function deps(start=false){
 }
 el('depInstall').onclick=()=>deps(true);deps();
 
-let currentSha='',pollId;
 async function maintenance(body){
  clearTimeout(pollId);
  const msg=el('opsNote');
- el('cfCheck').disabled=el('releaseNow').disabled=true;
+ busy=true;refreshRelease();el('cfCheck').disabled=true;
  try{
   const b=window.AstrBotPluginPage;await b.ready();
   const d=body?await b.apiPost('ui/run',body):await b.apiGet('ui/ops',{});
-  if(d.error){msg.textContent=d.error;el('releaseNow').disabled=!currentSha;return}
-  if(d.sha!==currentSha){el('releaseOK').checked=false;el('releasePW').value=''}
+  if(d.error){msg.textContent=d.error;busy=false;refreshRelease();return}
+  if(d.sha!==currentSha){el('releasePW').value=''}
   currentSha=d.sha;
   el('releaseTarget').textContent=d.sha?'main · '+d.sha:'无待发布版本';
   el('cfReady').textContent=d.missing.length?'缺少 '+d.missing.join('、'):'本机配置齐全，点击检查验证连接';
   msg.textContent=d.message;
   if(d.busy){pollId=setTimeout(()=>maintenance(),2000);return}
-  el('cfCheck').disabled=!!d.missing.length;el('releaseNow').disabled=!currentSha;
+  el('cfCheck').disabled=!!d.missing.length;busy=false;refreshRelease();
  }catch{msg.textContent='无法读取维护状态，请在本机或 HTTPS 后台刷新核对'}
 }
 el('cfCheck').onclick=()=>maintenance({action:'status'});
 el('releaseNow').onclick=()=>{
  const password=el('releasePW').value;
  if(isPublic(password)){el('releasePW').value='';el('opsNote').textContent='这是公钥或指纹。请填保存的口令，遗失可点「忘记口令？另建密钥」。';return}
- if(!window.isSecureContext || !el('releaseOK').checked || !currentSha || password.length<14){el('opsNote').textContent='请在本机或 HTTPS 后台确认更新 main，并输入密钥口令';return}
- el('releasePW').value='';el('releaseOK').checked=false;
+ if(el('releaseNow').disabled || !window.isSecureContext || !currentSha || password.length<14){el('opsNote').textContent='请在本机或 HTTPS 后台填入 SSH 密钥口令';return}
+ el('releasePW').value='';
  return maintenance({action:'publish',target:'main',sha:currentSha,password,key:el('keySlot').value});
 };
 maintenance();
