@@ -7,3 +7,4 @@ __pycache__/
 *.pem
 *.key
 bridge-ed25519.json
+bridge-secondary.json

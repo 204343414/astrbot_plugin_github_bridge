@@ -1,16 +1,39 @@
 const el=id=>document.getElementById(id), note=t=>el('msg').textContent=t;
+let keyData={},adding=false;
+const isPublic=p=>/^(?:SHA256:[A-Za-z0-9+/]{43}=?|ssh-ed25519\s+\S+(?:\s+.*)?)$/i.test(p.trim());
+function chooseKey(){
+ const second=el('keySlot').value==='secondary';
+ const data=second?keyData.secondary:keyData;
+ el('releasePW').value='';el('releaseOK').checked=false;
+ el('setup').hidden=!!data?.public;el('show').hidden=!data?.public;
+ el('pub').value=data?.public||'';
+ const name=second?'新密钥':'原密钥';
+ const label=data?.fingerprint?name+' · 公钥指纹 '+data.fingerprint:'';
+ el('fp').textContent=label;el('keyHint').textContent=label;
+ el('keySteps').hidden=!second;el('secondOption').disabled=!keyData.secondary;
+ el('forgot').disabled=!keyData.public||!!keyData.secondary;
+ el('forgot').hidden=!!keyData.secondary;
+ note(second?'新密钥已选中，请确认已添加新公钥。':data?.public?'原密钥已选中':'首次设置');
+}
+el('keySlot').onchange=chooseKey;
+el('forgot').onclick=()=>{
+ adding=true;el('addInfo').hidden=false;el('setup').hidden=false;
+ el('create').textContent='另建密钥并保留原密钥';el('show').hidden=true;
+ el('releaseOK').checked=false;el('releasePW').value='';
+ el('setup').scrollIntoView({block:'center'});el('pw').focus();
+};
 async function run(password){
  el('create').disabled=true;
  try{
  const b=window.AstrBotPluginPage;
- const job=async()=>{await b.ready();return password?b.apiPost('ui/create',{password}):b.apiGet('ui/key',{})};
+ const job=async()=>{await b.ready();if(adding&&password)return b.apiPost('ui/run',{action:'add-key',password,saved:true});return password?b.apiPost('ui/create',{password}):b.apiGet('ui/key',{})};
  let d=await Promise.race([job(),new Promise((_,reject)=>setTimeout(reject,15000))]);
  for(let i=0;i<3 && d?.data;i++)d=d.data;
  if(d?.error){note(d.error);return}
  if(typeof d?.public!=='string')throw Error();
- el('setup').hidden=!!d.public;el('show').hidden=!d.public;
- el('pub').value=d.public;el('fp').textContent=d.fingerprint||'';
- note(d.public?'已保存 · 仅展示公钥和指纹':'首次设置 · 无需为每个 Chat 创建密钥');
+ if(adding&&password){keyData.secondary=d;adding=false}
+ else keyData=d;
+ el('keySlot').value=keyData.secondary?'secondary':'original';chooseKey();
  }catch{note('请热重载插件并刷新，检查页面接口是否可用。')}
  finally{el('create').disabled=false}
 }
@@ -23,6 +46,7 @@ el('random').onclick=()=>{
 };
 el('reveal').onclick=()=>{const show=pw.type==='password';pw.type=show?'text':'password';el('reveal').textContent=show?'隐藏口令':'显示口令';if(show)pw.select()};
 el('create').onclick=()=>{
+ if(!window.isSecureContext||isPublic(pw.value))return note('请在本机或 HTTPS 后台设置独立口令，不要填指纹或公钥');
  if(pw.value.trim().length<14||pw.value.length>200)return note('请生成随机口令或输入14–200字符');
  if(!saved.checked)return note('请先保存口令并勾选确认');
  const value=pw.value;pw.value='';reset();return run(value);
@@ -64,8 +88,9 @@ async function maintenance(body){
 el('cfCheck').onclick=()=>maintenance({action:'status'});
 el('releaseNow').onclick=()=>{
  const password=el('releasePW').value;
+ if(isPublic(password)){el('releasePW').value='';el('opsNote').textContent='这是公钥或指纹。请填保存的口令，遗失可点「忘记口令？另建密钥」。';return}
  if(!window.isSecureContext || !el('releaseOK').checked || !currentSha || password.length<14){el('opsNote').textContent='请在本机或 HTTPS 后台确认分支，并输入密钥口令';return}
  el('releasePW').value='';el('releaseOK').checked=false;
- return maintenance({action:'publish',sha:currentSha,password});
+ return maintenance({action:'publish',sha:currentSha,password,key:el('keySlot').value});
 };
 maintenance();

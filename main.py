@@ -30,7 +30,7 @@ def lookup(repo, view="summary"):
     return json.dumps({k:data.get(k) for k in ('full_name','default_branch','pushed_at','archived','html_url')}, ensure_ascii=False)
 
 
-@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.7.0')
+@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.7.1')
 class GitHubBridge(Star):
     def __init__(self, context: Context):
         super().__init__(context)
@@ -78,12 +78,27 @@ class GitHubBridge(Star):
         root = _dep_root()
         if self._ops_busy() or self._bridge_reload_lock.locked() or (self._dep_job and not self._dep_job.done()):
             return json_response({'error':'已有任务在运行'})
+        if isinstance(body,dict) and body.get('action')=='add-key':
+            pw=body.get('password')
+            if set(body)!={'action','password','saved'} or body['saved'] is not True or not _valid_new_password(pw):
+                return json_response({'error':'请保存新的独立口令，不能使用公钥或指纹'})
+            async with self._bridge_reload_lock:
+                try:
+                    result=await asyncio.to_thread(_key_store,root,pw,True)
+                except FileExistsError:
+                    return json_response({'error':'已有新密钥，未覆盖。刷新后可选择它。'})
+                except Exception:
+                    return json_response({'error':'新密钥未确认保存，请刷新核对。原密钥未改动。'})
+            return json_response(result,headers={'Cache-Control':'no-store'})
         if body == {'action':'status'}:
             job = (ops.server_status,root)
-        elif (isinstance(body,dict) and set(body)=={'action','sha','password'} and body['action']=='publish'
+        elif (isinstance(body,dict) and set(body) in ({'action','sha','password'},{'action','sha','password','key'})
+              and body.get('key','original') in ('original','secondary') and body['action']=='publish'
               and body['sha'] and body['sha']==ops.release_info(root)
               and isinstance(body['password'],str) and 14<=len(body['password'])<=200):
-            job = (ops.release,root,body['sha'],body['password'])
+            if _public_text(body['password']):
+                return json_response({'error':'公钥和指纹是公开信息。请输入创建该密钥时保存的口令。'})
+            job = (ops.release,root,body['sha'],body['password'],body.get('key','original'))
         else:
             return json_response({'error':'检查发布版本、口令或操作类型'})
         self._ops_text = '处理中…'
@@ -166,7 +181,7 @@ class GitHubBridge(Star):
         from astrbot.api.web import request, json_response
         data=await request.json(default={})
         pw=data.get('password') if isinstance(data,dict) else None
-        if not isinstance(pw,str) or len(pw.strip())<14 or len(pw)>200:
+        if not _valid_new_password(pw):
             return json_response({'error':'请输入14–200字符的独立口令'})
         return await self._key_reply(pw)
 
@@ -174,7 +189,10 @@ class GitHubBridge(Star):
         from astrbot.api.star import StarTools
         from astrbot.api.web import json_response
         try:
-            result=await asyncio.to_thread(_key_store,Path(StarTools.get_data_dir('astrbot_plugin_github_bridge')),pw)
+            root=Path(StarTools.get_data_dir('astrbot_plugin_github_bridge'))
+            result=await asyncio.to_thread(_key_store,root,pw)
+            if (root/'bridge-secondary.json').is_file():
+                result['secondary']=await asyncio.to_thread(_key_store,root,None,True)
         except Exception:
             result={'error':'无法读写密钥，未覆盖原文件'}
         return json_response(result,headers={'Cache-Control':'no-store'})
@@ -312,7 +330,7 @@ class GitHubBridge(Star):
 
 
 def fetch(repo):
-    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.7.0'})
+    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.7.1'})
     with urllib.request.urlopen(req, timeout=7) as response:
         raw = response.read(2097153)
         if len(raw)>2097152:
@@ -385,12 +403,25 @@ async def _mcp_read(repo,view,token):
                 return json.dumps(rows,ensure_ascii=False)
 
 
-def _key_store(root,pw=None):
+def _public_text(value):
+    return bool(re.fullmatch(r'(?:SHA256:[A-Za-z0-9+/]{43}=?|ssh-ed25519\s+\S+(?:\s+.*)?)',value.strip(),re.I))
+
+
+def _valid_new_password(value):
+    return isinstance(value,str) and 14<=len(value.strip()) and len(value)<=200 and not _public_text(value)
+
+
+def _key_store(root,pw=None,secondary=False):
     import os, tempfile, hashlib, base64
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization as ser
-    path=root/'bridge-ed25519.json'
-    if pw is not None and not path.exists():
+    path=root/('bridge-secondary.json' if secondary else 'bridge-ed25519.json')
+    if secondary and pw is not None:
+        if not (root/'bridge-ed25519.json').is_file():
+            raise ValueError('Missing original key')
+        if path.exists():
+            raise FileExistsError('Already exists')
+    if pw is not None and (secondary or not path.exists()):
         key=Ed25519PrivateKey.generate()
         public=key.public_key().public_bytes(ser.Encoding.OpenSSH,ser.PublicFormat.OpenSSH).decode('ascii')
         sealed=key.private_bytes(ser.Encoding.PEM,ser.PrivateFormat.PKCS8,ser.BestAvailableEncryption(pw.encode()))
@@ -401,7 +432,8 @@ def _key_store(root,pw=None):
             try:
                 os.link(f.name,path)
             except FileExistsError:
-                pass
+                if secondary:
+                    raise
     if not path.exists():
         return {'public':''}
     if path.is_symlink() or path.stat().st_mode & 0o077:

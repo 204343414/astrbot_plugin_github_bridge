@@ -89,11 +89,13 @@ def release_info(root):
     return sha if re.fullmatch('[0-9a-f]{40}',sha) else ''
 
 
-def release(root, sha, password):
+def release(root, sha, password, slot='original'):
     from .publish import signing_agent, unlock, REMOTE
     if not sha or sha != release_info(root):
         return '发布版本不一致，刷新后重试'
-    path=root/'bridge-ed25519.json'
+    if slot not in ('original','secondary'):
+        return '密钥选择无效'
+    path=root/('bridge-secondary.json' if slot=='secondary' else 'bridge-ed25519.json')
     if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
         return 'GitHub 密钥未就绪'
     try:
