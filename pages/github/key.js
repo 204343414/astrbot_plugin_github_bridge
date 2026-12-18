@@ -42,3 +42,30 @@ async function deps(start=false){
  btn.disabled=false;
 }
 el('depInstall').onclick=()=>deps(true);deps();
+
+let currentSha='',pollId;
+async function maintenance(body){
+ clearTimeout(pollId);
+ const msg=el('opsNote');
+ el('cfCheck').disabled=el('releaseNow').disabled=true;
+ try{
+  const b=window.AstrBotPluginPage;await b.ready();
+  const d=body?await b.apiPost('ui/run',body):await b.apiGet('ui/ops',{});
+  if(d.error){msg.textContent=d.error;el('releaseNow').disabled=!currentSha;return}
+  if(d.sha!==currentSha){el('releaseOK').checked=false;el('releasePW').value=''}
+  currentSha=d.sha;
+  el('releaseTarget').textContent=d.sha?'bridge-'+d.sha.slice(0,12)+' · '+d.sha:'无待发布版本';
+  el('cfReady').textContent=d.missing.length?'缺少 '+d.missing.join('、'):'本机配置齐全，点击检查验证连接';
+  msg.textContent=d.message;
+  if(d.busy){pollId=setTimeout(()=>maintenance(),2000);return}
+  el('cfCheck').disabled=!!d.missing.length;el('releaseNow').disabled=!currentSha;
+ }catch{msg.textContent='无法读取维护状态，请在本机或 HTTPS 后台刷新核对'}
+}
+el('cfCheck').onclick=()=>maintenance({action:'status'});
+el('releaseNow').onclick=()=>{
+ const password=el('releasePW').value;
+ if(!window.isSecureContext || !el('releaseOK').checked || !currentSha || password.length<14){el('opsNote').textContent='请在本机或 HTTPS 后台确认分支，并输入密钥口令';return}
+ el('releasePW').value='';el('releaseOK').checked=false;
+ return maintenance({action:'publish',sha:currentSha,password});
+};
+maintenance();

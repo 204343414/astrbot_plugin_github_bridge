@@ -30,7 +30,7 @@ def lookup(repo, view="summary"):
     return json.dumps({k:data.get(k) for k in ('full_name','default_branch','pushed_at','archived','html_url')}, ensure_ascii=False)
 
 
-@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.6.2')
+@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.7.0')
 class GitHubBridge(Star):
     def __init__(self, context: Context):
         super().__init__(context)
@@ -42,6 +42,63 @@ class GitHubBridge(Star):
         self._dep_note = '未启动'
         context.register_web_api('/astrbot_plugin_github_bridge/ui/deps', self.dep_status, ['GET'], '依赖状态')
         context.register_web_api('/astrbot_plugin_github_bridge/ui/install', self.dep_install, ['POST'], '安装固定依赖')
+
+        self._ops_task = None
+        self._ops_text = ''
+        context.register_web_api('/astrbot_plugin_github_bridge/ui/ops',self.ops_view,['GET'],'检查维护环境')
+        context.register_web_api('/astrbot_plugin_github_bridge/ui/run',self.ops_start,['POST'],'执行指定维护任务')
+
+    def _ops_busy(self):
+        return self._ops_task is not None and not self._ops_task.done()
+
+    async def ops_view(self):
+        from astrbot.api.web import request, json_response
+        from . import maintenance as ops
+        if not request.username:
+            return json_response({'error':'请登录管理后台'},status_code=403)
+        root = _dep_root()
+        try:
+            required = ops.missing(root)
+        except (OSError,ValueError,KeyError,TypeError):
+            required = ['SSH 配置无效']
+        return json_response({'missing':required,'sha':ops.release_info(root),
+                              'busy':self._ops_busy(),'message':self._ops_text},
+                             headers={'Cache-Control':'no-store'})
+
+    async def ops_start(self):
+        from astrbot.api.web import request, json_response
+        from . import maintenance as ops
+        from urllib.parse import urlsplit
+        origin = urlsplit(request.headers.get('origin',''))
+        if (not request.username or origin.scheme not in ('http','https') or origin.netloc != request.headers.get('host','')
+                or not origin.hostname or (origin.scheme!='https' and origin.hostname not in ('localhost','127.0.0.1','::1'))
+                or not (request.content_type or '').startswith('application/json')):
+            return json_response({'error':'请用本机或 HTTPS 管理后台'},status_code=403)
+        body = await request.json(default={})
+        root = _dep_root()
+        if self._ops_busy() or self._bridge_reload_lock.locked() or (self._dep_job and not self._dep_job.done()):
+            return json_response({'error':'已有任务在运行'})
+        if body == {'action':'status'}:
+            job = (ops.server_status,root)
+        elif (isinstance(body,dict) and set(body)=={'action','sha','password'} and body['action']=='publish'
+              and body['sha'] and body['sha']==ops.release_info(root)
+              and isinstance(body['password'],str) and 14<=len(body['password'])<=200):
+            job = (ops.release,root,body['sha'],body['password'])
+        else:
+            return json_response({'error':'检查发布版本、口令或操作类型'})
+        self._ops_text = '处理中…'
+        self._ops_task = asyncio.create_task(self._ops_run(job))
+        return await self.ops_view()
+
+    async def _ops_run(self,job):
+        try:
+            self._ops_text = await asyncio.to_thread(*job)
+        except subprocess.TimeoutExpired:
+            self._ops_text = '请求超时，请先核对远端状态'
+        except subprocess.CalledProcessError:
+            self._ops_text = '操作未验证，请检查授权、网络及远端状态'
+        except Exception:
+            self._ops_text = '维护任务中断，请检查本机配置'
 
     @filter.llm_tool(name='bridge_plugin_manage')
     async def bridge_plugin_manage(self, event: AstrMessageEvent, plugin: str, action: str) -> str:
@@ -63,6 +120,8 @@ class GitHubBridge(Star):
         busy = self._dep_job is not None and not self._dep_job.done()
         if action == 'status':
             return f'{plugin} 已启用，运行版本 {current.version}；Bridge 依赖：{self._dep_note}'
+        if self._ops_busy():
+            return '维护中，暂不重载'
         if busy:
             return '依赖安装中，暂不重载'
         if self._bridge_reload_lock.locked():
@@ -84,6 +143,8 @@ class GitHubBridge(Star):
     async def dep_install(self):
         from astrbot.api.web import request, json_response
         body=await request.json(default={})
+        if self._ops_busy():
+            return json_response({'error':'维护任务进行中'})
         if body != {'confirm':'bridge-deps-060'}:
             return json_response({'error':'需要确认'},status_code=400)
         if not self._dep_job or self._dep_job.done():
@@ -251,7 +312,7 @@ class GitHubBridge(Star):
 
 
 def fetch(repo):
-    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.6.2'})
+    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.7.0'})
     with urllib.request.urlopen(req, timeout=7) as response:
         raw = response.read(2097153)
         if len(raw)>2097152:

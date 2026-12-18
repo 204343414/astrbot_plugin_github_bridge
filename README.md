@@ -2,7 +2,7 @@
 
 [GitHub 仓库](https://github.com/204343414/astrbot_plugin_github_bridge) · [在 GitHub 查看 README](https://github.com/204343414/astrbot_plugin_github_bridge/blob/main/README.md) · [提交问题](https://github.com/204343414/astrbot_plugin_github_bridge/issues)
 
-管理员可查询公开仓库、对比同名插件的部分源码。未配置 MCP 时使用公开 GitHub REST API。插件后台支持创建加密的 Ed25519 密钥对；聊天工具仅提供只读查询，发布由可信终端内的维护脚本完成。
+管理员可查询公开仓库、对比同名插件的部分源码。未配置 MCP 时使用公开 GitHub REST API。插件后台支持创建加密的 Ed25519 密钥对；聊天工具仅提供只读查询，发布可以在可信本机或 HTTPS 管理页面完成。
 
 将本仓库放入 AstrBot 的 `data/plugins/astrbot_plugin_github_bridge`，在 AstrBot 4.30.4 环境中加载。使用插件页面前请确保后台仅限可信管理员访问。
 
@@ -12,12 +12,18 @@
 
 不要提交令牌、密钥、口令、运行数据或日志。请在可信管理页面和加密连接中操作。
 
-## 0.6.2 使用说明
+## 0.7.0 使用说明
 
 - 在插件页点击「依赖管理」查看环境。安装按钮会向 AstrBot 的 Python 环境安装依赖，并为支持的 Linux 架构下载校验过的 cloudflared。不会安装系统 OpenSSH。
 - 管理员可查询公开仓库信息、分支、提交、PR 和 Issue，或对比同名插件的部分源码。预览不上传文件。
 - `bridge_plugin_manage` 支持查询和单独重载 `github_bridge` 或 `yt_dlp`。加载新工具后才能调用；安装依赖时禁止重载。
 - SSH 密钥加密保存在插件数据目录。页面不提供自动推送。切勿将口令、令牌、私钥或数据目录提交到仓库。
+
+## 后台维护
+
+- GitHub 发布只使用部署端准备的 release.bundle 和 release.sha，核对提交后创建新分支。口令只用于当次解锁。只在可信管理环境中操作。
+- Cloudflare Access SSH 状态检查使用插件数据目录的 access-target.json、server_known_hosts、专用 server_identity 和部署环境的 Access 服务授权。请由部署管理员通过可信渠道提供，限制服务器账户权限。检查仅显示 uptime 和根分区容量，不提供通用终端。
+- 两项独立授权。不在聊天中提供任何密钥或口令。
 
 ## 维护端发布
 
