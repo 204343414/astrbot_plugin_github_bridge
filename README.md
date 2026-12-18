@@ -10,6 +10,13 @@
 
 不要提交令牌、密钥、口令、运行数据或日志。请在可信管理页面和加密连接中操作。
 
+## 0.6.1 使用说明
+
+- 在插件页点击「依赖管理」查看环境。安装按钮会向 AstrBot 的 Python 环境安装依赖，并为支持的 Linux 架构下载校验过的 cloudflared。不会安装系统 OpenSSH。
+- 管理员可查询公开仓库信息、分支、提交、PR 和 Issue，或对比同名插件的部分源码。预览不上传文件。
+- `bridge_plugin_manage` 支持查询和单独重载 `github_bridge` 或 `yt_dlp`。加载新工具后才能调用；安装依赖时禁止重载。
+- SSH 密钥加密保存在插件数据目录。页面不提供自动推送。切勿将口令、令牌、私钥或数据目录提交到仓库。
+
 ## 维护端发布
 
 在可信维护机的独立源码仓库中使用已授权的 OpenSSH 客户端。运行 `python3 publish.py` 预览目标和提交，审核 `git diff origin/main HEAD`，再运行 `python3 publish.py --confirm 完整提交SHA`。仅向 204343414/astrbot_plugin_github_bridge 新建 bridge- 前缀分支，推送后核对 SHA，不更新 main。不会自动解锁插件加密密钥。
