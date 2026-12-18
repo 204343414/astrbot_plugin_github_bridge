@@ -26,11 +26,13 @@ def git(*args, cwd=ROOT):
 def publish(remote, commit, cwd=ROOT):
     if not re.fullmatch('[0-9a-f]{40}', commit):
         raise ValueError('Expected full commit SHA')
-    ref = 'refs/heads/bridge-' + commit[:12]
-    if git('ls-remote', '--refs', remote, ref, cwd=cwd):
-        raise ValueError('Branch already exists; stopped')
-    git('push', '--no-follow-tags', '--force-with-lease=' + ref + ':',
-        remote, commit + ':' + ref, cwd=cwd)
+    ref = 'refs/heads/main'
+    current = git('ls-remote', '--refs', remote, ref, cwd=cwd)
+    if not current:
+        raise ValueError('Missing main; stopped')
+    if current.split()[0] != commit:
+        git('merge-base','--is-ancestor',current.split()[0],commit,cwd=cwd)
+        git('push','--no-follow-tags',remote,commit+':'+ref,cwd=cwd)
     if git('ls-remote', '--refs', remote, ref, cwd=cwd) != commit + '\t' + ref:
         raise ValueError('Unable to verify remote SHA; inspect before retry')
     return ref
@@ -87,7 +89,7 @@ def local_release(sha):
     record=json.loads(path.read_text('ascii'))
     fp=hashlib.sha256(base64.b64decode(record['public'].split()[1])).digest()
     print('SSH fingerprint SHA256:'+base64.b64encode(fp).decode().rstrip('='))
-    if input('Review the destination and files above. Type PUSH to create this branch: ')!='PUSH':
+    if input('Review the destination and files above. Type PUSH to update main: ')!='PUSH':
         raise SystemExit('Cancelled')
     try:
         key=unlock(record,getpass.getpass('Local SSH key passphrase: ').encode())
@@ -100,7 +102,7 @@ def local_release(sha):
             '-o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 '
             '-o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile='+str(DATA/'github_known_hosts'))
         print('Verified:',publish(REMOTE,sha))
-    print('https://github.com/204343414/astrbot_plugin_github_bridge/compare/main...bridge-'+sha[:12])
+    print('https://github.com/204343414/astrbot_plugin_github_bridge/commit/'+sha)
 
 
 def main():
@@ -113,7 +115,7 @@ def main():
     if git('status','--porcelain'):
         parser.error('Commit or remove pending changes first')
     sha = git('rev-parse','HEAD')
-    print(REMOTE, 'bridge-' + sha[:12], sha, sep='\n')
+    print(REMOTE, 'main', sha, sep='\n')
     print(git('show','--stat','--oneline','HEAD'))
     if args.local_release:
         if git('ls-remote','--get-url',REMOTE) != REMOTE:

@@ -102,7 +102,7 @@ def release(root, sha, password, slot='original'):
         key=unlock(json.loads(path.read_text('ascii')),password.encode())
     except (ValueError,TypeError):
         return '解锁失败，请检查本机密钥口令'
-    ref='refs/heads/bridge-'+sha[:12]
+    ref='refs/heads/main'
     tools=root/'bin'
     if not all((tools/n).is_file() for n in ('ssh','ssh-agent','ssh-add')):
         return '缺少本机签名工具'
@@ -126,10 +126,14 @@ def release(root, sha, password, slot='original'):
                 '-o','UserKnownHostsFile='+str(root/'github_known_hosts')])
             expected=sha+'\t'+ref
             existing=git('ls-remote','--refs',REMOTE,ref)
-            if existing and existing!=expected:
-                return '同名分支已经存在，未修改'
             if not existing:
-                git('push','--no-follow-tags','--force-with-lease='+ref+':',REMOTE,sha+':'+ref)
+                return '未找到 main，已停止'
+            if existing!=expected:
+                try:
+                    git('merge-base','--is-ancestor',existing.split()[0],sha)
+                except subprocess.CalledProcessError:
+                    return '远端 main 有本地未包含的提交，请先同步；未覆盖'
+                git('push','--no-follow-tags',REMOTE,sha+':'+ref)
             if git('ls-remote','--refs',REMOTE,ref)!=expected:
                 return '未确认发布结果，请在 GitHub 核对'
-    return '已核对分支 https://github.com/204343414/astrbot_plugin_github_bridge/compare/main...bridge-'+sha[:12]
+    return '已核对 main： https://github.com/204343414/astrbot_plugin_github_bridge/commit/'+sha

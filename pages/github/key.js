@@ -78,7 +78,7 @@ async function maintenance(body){
   if(d.error){msg.textContent=d.error;el('releaseNow').disabled=!currentSha;return}
   if(d.sha!==currentSha){el('releaseOK').checked=false;el('releasePW').value=''}
   currentSha=d.sha;
-  el('releaseTarget').textContent=d.sha?'bridge-'+d.sha.slice(0,12)+' · '+d.sha:'无待发布版本';
+  el('releaseTarget').textContent=d.sha?'main · '+d.sha:'无待发布版本';
   el('cfReady').textContent=d.missing.length?'缺少 '+d.missing.join('、'):'本机配置齐全，点击检查验证连接';
   msg.textContent=d.message;
   if(d.busy){pollId=setTimeout(()=>maintenance(),2000);return}
@@ -89,8 +89,8 @@ el('cfCheck').onclick=()=>maintenance({action:'status'});
 el('releaseNow').onclick=()=>{
  const password=el('releasePW').value;
  if(isPublic(password)){el('releasePW').value='';el('opsNote').textContent='这是公钥或指纹。请填保存的口令，遗失可点「忘记口令？另建密钥」。';return}
- if(!window.isSecureContext || !el('releaseOK').checked || !currentSha || password.length<14){el('opsNote').textContent='请在本机或 HTTPS 后台确认分支，并输入密钥口令';return}
+ if(!window.isSecureContext || !el('releaseOK').checked || !currentSha || password.length<14){el('opsNote').textContent='请在本机或 HTTPS 后台确认更新 main，并输入密钥口令';return}
  el('releasePW').value='';el('releaseOK').checked=false;
- return maintenance({action:'publish',sha:currentSha,password,key:el('keySlot').value});
+ return maintenance({action:'publish',target:'main',sha:currentSha,password,key:el('keySlot').value});
 };
 maintenance();

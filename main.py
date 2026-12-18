@@ -30,7 +30,7 @@ def lookup(repo, view="summary"):
     return json.dumps({k:data.get(k) for k in ('full_name','default_branch','pushed_at','archived','html_url')}, ensure_ascii=False)
 
 
-@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.7.1')
+@register('astrbot_plugin_github_bridge', 'Local', 'GitHub 公开仓库查询', '0.7.2')
 class GitHubBridge(Star):
     def __init__(self, context: Context):
         super().__init__(context)
@@ -92,7 +92,7 @@ class GitHubBridge(Star):
             return json_response(result,headers={'Cache-Control':'no-store'})
         if body == {'action':'status'}:
             job = (ops.server_status,root)
-        elif (isinstance(body,dict) and set(body) in ({'action','sha','password'},{'action','sha','password','key'})
+        elif (isinstance(body,dict) and set(body)=={'action','sha','password','key','target'} and body.get('target')=='main'
               and body.get('key','original') in ('original','secondary') and body['action']=='publish'
               and body['sha'] and body['sha']==ops.release_info(root)
               and isinstance(body['password'],str) and 14<=len(body['password'])<=200):
@@ -330,7 +330,7 @@ class GitHubBridge(Star):
 
 
 def fetch(repo):
-    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.7.1'})
+    req = urllib.request.Request('https://api.github.com/repos/' + repo, headers={'User-Agent':'AstrBot-GitHub-Bridge/0.7.2'})
     with urllib.request.urlopen(req, timeout=7) as response:
         raw = response.read(2097153)
         if len(raw)>2097152:

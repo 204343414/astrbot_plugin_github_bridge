@@ -12,7 +12,7 @@
 
 不要提交令牌、密钥、口令、运行数据或日志。请在可信管理页面和加密连接中操作。
 
-## 0.7.1 使用说明
+## 0.7.2 使用说明
 
 - 在插件页点击「依赖管理」查看环境。安装按钮会向 AstrBot 的 Python 环境安装依赖，并为支持的 Linux 架构下载校验过的 cloudflared。不会安装系统 OpenSSH。
 - 管理员可查询公开仓库信息、分支、提交、PR 和 Issue，或对比同名插件的部分源码。预览不上传文件。
@@ -25,12 +25,12 @@
 
 ## 后台维护
 
-- GitHub 发布只使用部署端准备的 release.bundle 和 release.sha，核对提交后创建新分支。口令只用于当次解锁。只在可信管理环境中操作。
+- GitHub 发布只使用部署端准备的 release.bundle 和 release.sha，核对提交后直接更新 main，不强推。口令只用于当次解锁。只在可信管理环境中操作。
 - Cloudflare Access SSH 状态检查使用插件数据目录的 access-target.json、server_known_hosts、专用 server_identity 和部署环境的 Access 服务授权。请由部署管理员通过可信渠道提供，限制服务器账户权限。检查仅显示 uptime 和根分区容量，不提供通用终端。
 - 两项独立授权。不在聊天中提供任何密钥或口令。
 
 ## 维护端发布
 
-本实例已配置 OpenSSH 工具与 GitHub 主机公钥。维护者可以在容器内的可信交互终端、独立源码仓库中运行 `python3 -B publish.py --local-release`。检查目标、提交、文件和指纹，输入 `PUSH` 后在终端内解锁。脚本只创建新分支，成功后显示 GitHub 对比页面地址，合并到 main 后 GitHub 首页才会显示新版文档。其他部署如未准备本机工具，请使用下方常规发布方式。
+本实例已配置 OpenSSH 工具与 GitHub 主机公钥。维护者可以在容器内的可信交互终端、独立源码仓库中运行 `python3 -B publish.py --local-release`。检查目标、提交、文件和指纹，输入 `PUSH` 后在终端内解锁。脚本仅以快进方式更新 main，成功后显示 GitHub 提交地址。其他部署如未准备本机工具，请使用下方常规发布方式。
 
-在可信维护机的独立源码仓库中使用已授权的 OpenSSH 客户端。运行 `python3 publish.py` 预览目标和提交，审核 `git diff origin/main HEAD`，再运行 `python3 publish.py --confirm 完整提交SHA`。仅向 204343414/astrbot_plugin_github_bridge 新建 bridge- 前缀分支，推送后核对 SHA，不更新 main。不会自动解锁插件加密密钥。
+在可信维护机的独立源码仓库中使用已授权的 OpenSSH 客户端。运行 `python3 publish.py` 预览目标和提交，审核 `git diff origin/main HEAD`，再运行 `python3 publish.py --confirm 完整提交SHA`。仅向 204343414/astrbot_plugin_github_bridge 的 main 推送，推送后核对 SHA。不会自动解锁插件加密密钥。
